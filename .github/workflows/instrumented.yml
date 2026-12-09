@@ -48,6 +48,26 @@ jobs:
             base64 --decode debug.keystore.base64 > debug.keystore
           fi
 
+      - name: Ensure google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -s app/google-services.json ]; then
+            echo "Using committed app/google-services.json"
+          elif [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+          elif [ -n "$GOOGLE_SERVICES_JSON_RAW" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_RAW" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret"
+          else
+            echo "::error::app/google-services.json is missing. Commit app/google-services.json to GitHub or set GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 in Actions secrets."
+            exit 1
+          fi
+          test -s app/google-services.json || { echo "::error::app/google-services.json is empty"; exit 1; }
+
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
 
       # android-actions/setup-android omitted: it fails with "Failed to find
