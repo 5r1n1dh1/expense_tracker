@@ -1,6 +1,17 @@
 {
-  "firestore": {
-    "database": "ai-studio-android-expenset-fde13ac1-31d7-44df-ae05-8f7ea9d985aa",
-    "rules": "firestore.rules"
+  "firestore": [
+    {
+      "database": "ai-studio-android-expenset-fde13ac1-31d7-44df-ae05-8f7ea9d985aa",
+      "rules": "firestore.rules"
+    }
+  ],
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
   }
 }

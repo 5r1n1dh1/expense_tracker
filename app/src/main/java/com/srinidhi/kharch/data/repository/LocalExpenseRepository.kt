@@ -13,24 +13,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-/*
- * Phase 5's provisional repository, and the only place the expense UI currently gets data.
- *
- * It is deliberately *local only*. It writes to Room and marks every row pending in the outbox,
- * which is exactly the hand-off point the sync layer (plan §6) is designed to pick up from: a
- * `PENDING_UPSERT` row left here is pushed by Phase 3's coordinator, and nothing in this class
- * needs to change for that to start happening. No Firestore call, no listener, no listener
- * lifecycle — Phase 2/3 own all of that and will replace this binding with the real
- * `ExpenseRepository` when they land.
- *
- * The undo window is the one place that is not a straight pass-through: `softDelete` writes a
- * tombstone and `restore` clears it again, rather than removing the row, because a delete has to
- * be reversible for eight seconds and has to propagate to the user's other devices afterwards
- * (§6.4). Removing the row outright would break both.
+/**
+ * Offline-first Room expense repository that marks every mutation pending in the outbox
+ * and notifies [onDataChanged] so sync and home-screen widgets update immediately.
  */
 class LocalExpenseRepository(
     private val dao: ExpenseDao,
     private val clock: Clock,
+    private val onDataChanged: () -> Unit = {},
 ) : ExpenseRepository {
 
     override fun observeAll(): Flow<List<Expense>> =
@@ -50,19 +40,14 @@ class LocalExpenseRepository(
 
     override suspend fun save(expense: Expense) {
         dao.upsert(expense.toEntity())
+        onDataChanged()
     }
 
     override suspend fun softDelete(id: String, deletedAtMillis: Long) {
         dao.softDelete(id, deletedAtMillis, SyncState.PENDING_DELETE)
+        onDataChanged()
     }
 
-    /**
-     * Clears the tombstone on [id], restoring the row the user just deleted.
-     *
-     * The row is re-upserted rather than un-deleted by SQL because that keeps the write on the
-     * same `upsert` path every other write uses, and `OnConflictStrategy.REPLACE` makes the
-     * whole row land again in one statement.
-     */
     override suspend fun restore(id: String) {
         val row = dao.findById(id) ?: return
         val revived = row.copy(
@@ -71,9 +56,9 @@ class LocalExpenseRepository(
             syncState = SyncState.PENDING_UPSERT,
         )
         dao.upsert(revived)
+        onDataChanged()
     }
 
-    /** Re-files one expense under another category, leaving its amount and date untouched. */
     override suspend fun moveToCategory(id: String, categoryId: String, updatedAtMillis: Long) {
         val row = dao.findById(id) ?: return
         dao.upsert(
@@ -83,16 +68,11 @@ class LocalExpenseRepository(
                 syncState = SyncState.PENDING_UPSERT,
             ),
         )
+        onDataChanged()
     }
 }
 
-/**
- * Phase 5's provisional category read model, backed by the same Room database.
- *
- * Tombstones are dropped in [observeAll] as well as in [observeVisible]: a soft-deleted
- * category must disappear from every surface, including the one that exists to show hidden
- * rows, otherwise the category manager and the Add sheet would disagree about what exists.
- */
+/** Category read model backed by the Room database, excluding tombstones. */
 class RoomCategoryCatalog(private val dao: CategoryDao) : CategoryCatalog {
 
     override fun observeAll(): Flow<List<Category>> =

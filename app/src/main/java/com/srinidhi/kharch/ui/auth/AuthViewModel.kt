@@ -1,25 +1,25 @@
 package com.srinidhi.kharch.ui.auth
 
-import android.content.Intent
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.IntentSenderRequest
+import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.srinidhi.kharch.data.auth.GoogleSignInClient
 import com.srinidhi.kharch.data.auth.GoogleUser
+import com.srinidhi.kharch.data.prefs.SettingsStore
 import com.srinidhi.kharch.data.workspace.WorkspaceManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val signInFlow: SignInFlow,
     private val signInClient: GoogleSignInClient,
     private val workspaceManager: WorkspaceManager,
+    private val settingsStore: SettingsStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Loading)
@@ -37,20 +37,20 @@ class AuthViewModel @Inject constructor(
                 return@launch
             }
             val wid = workspaceManager.workspaceId()
-            if (wid != null) {
-                _uiState.value = AuthUiState.Authenticated(user, wid)
+            _uiState.value = if (wid != null) {
+                AuthUiState.Authenticated(user, wid)
             } else {
-                _uiState.value = AuthUiState.SetupNeeded(user)
+                AuthUiState.SetupNeeded(user)
             }
         }
     }
 
-    fun startSignIn(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+    @Suppress("TooGenericExceptionCaught")
+    fun signInWithGoogle(activity: Activity) {
         _uiState.value = AuthUiState.Unauthenticated(isLoading = true)
         viewModelScope.launch {
             try {
-                val result = signInFlow.startFirstRun(launcher)
-                when (result) {
+                when (val result = signInFlow.signInWithGoogle(activity)) {
                     is SignInFlow.SignInFlowResult.Success -> {
                         _uiState.value = AuthUiState.Authenticated(result.user, result.workspaceId)
                     }
@@ -66,61 +66,17 @@ class AuthViewModel @Inject constructor(
                             errorMessage = result.reason,
                         )
                     }
-                    is SignInFlow.SignInFlowResult.AlreadySignedIn -> {
-                        val user = signInClient.currentUser()
-                        val wid = workspaceManager.workspaceId()
-                        if (user != null && wid != null) {
-                            _uiState.value = AuthUiState.Authenticated(user, wid)
-                        } else if (user != null) {
-                            _uiState.value = AuthUiState.SetupNeeded(user)
-                        } else {
-                            _uiState.value = AuthUiState.Unauthenticated()
-                        }
-                    }
                 }
             } catch (e: Exception) {
                 _uiState.value = AuthUiState.Unauthenticated(
                     isLoading = false,
-                    errorMessage = e.message ?: "Sign-in initialization failed",
+                    errorMessage = e.message ?: "Google Sign-In failed",
                 )
             }
         }
     }
 
-    fun handleSignInResult(intent: Intent) {
-        _uiState.value = AuthUiState.Unauthenticated(isLoading = true)
-        viewModelScope.launch {
-            try {
-                val result = signInFlow.handleSignInResult(intent)
-                when (result) {
-                    is SignInFlow.SignInFlowResult.Success -> {
-                        _uiState.value = AuthUiState.Authenticated(result.user, result.workspaceId)
-                    }
-                    is SignInFlow.SignInFlowResult.NeedsSetup -> {
-                        _uiState.value = AuthUiState.SetupNeeded(result.user)
-                    }
-                    is SignInFlow.SignInFlowResult.Cancelled -> {
-                        _uiState.value = AuthUiState.Unauthenticated(isLoading = false)
-                    }
-                    is SignInFlow.SignInFlowResult.Failed -> {
-                        _uiState.value = AuthUiState.Unauthenticated(
-                            isLoading = false,
-                            errorMessage = result.reason,
-                        )
-                    }
-                    is SignInFlow.SignInFlowResult.AlreadySignedIn -> {
-                        checkCurrentAuth()
-                    }
-                }
-            } catch (e: Exception) {
-                _uiState.value = AuthUiState.Unauthenticated(
-                    isLoading = false,
-                    errorMessage = e.message ?: "Sign-in failed",
-                )
-            }
-        }
-    }
-
+    @Suppress("TooGenericExceptionCaught")
     fun completeSetup(user: GoogleUser, ledgerName: String) {
         _uiState.value = AuthUiState.SetupNeeded(
             user = user,
@@ -142,9 +98,30 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    fun joinLedger(user: GoogleUser, inviteId: String) {
+        _uiState.value = AuthUiState.SetupNeeded(
+            user = user,
+            isLoading = true,
+        )
+        viewModelScope.launch {
+            try {
+                val wid = signInFlow.joinByInviteId(user.uid, inviteId)
+                _uiState.value = AuthUiState.Authenticated(user, wid)
+            } catch (e: Exception) {
+                _uiState.value = AuthUiState.SetupNeeded(
+                    user = user,
+                    isLoading = false,
+                    errorMessage = e.message ?: "Could not find shared ledger",
+                )
+            }
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             signInClient.signOut()
+            settingsStore.clearActiveAuth()
             _uiState.value = AuthUiState.Unauthenticated()
         }
     }

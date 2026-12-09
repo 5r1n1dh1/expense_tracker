@@ -5,6 +5,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.2.0; defaults to v<versionName> from app/build.gradle.kts)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -29,9 +34,23 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
 
-      # android-actions/setup-android omitted: it fails with "Failed to find
-      # package 'tools'". The runner image ships a full SDK and the Android
-      # Gradle plugin auto-provisions missing platform/build-tools components.
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            RELEASE_TAG="${{ inputs.tag }}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag=${RELEASE_TAG} versionCode=${VERSION_CODE} versionName=${VERSION_NAME}"
 
       - name: Verify P9 — no destructive migrations
         run: |
@@ -48,11 +67,17 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Add them under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           echo "::add-mask::$KEYSTORE_PASS"
           echo "::add-mask::$KEY_ALIAS"
           echo "::add-mask::$KEY_PASS"
 
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+          test -s "$RUNNER_TEMP/keystore.jks" || { echo "::error::Decoded keystore is empty"; exit 1; }
+
           # keystore.properties is gitignored — it only ever exists on this runner.
           cat > keystore.properties <<EOF
           storeFile=$RUNNER_TEMP/keystore.jks
@@ -76,9 +101,6 @@ jobs:
           APK=app/build/outputs/apk/release/expense_tracker.apk
           test -f "$APK" || { echo "::error::expense_tracker.apk missing"; exit 1; }
 
-          # The runner image ships multiple build-tools versions and the glob form
-          # can resolve to a stub/broken wrapper in some images. Pick the newest
-          # real apksigner we can execute, then verify.
           AUTH_APKSIGNER=
           for dir in "$ANDROID_HOME"/build-tools/*/; do
             candidate="${dir}apksigner"
@@ -97,22 +119,17 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: Kharch ${{ steps.meta.outputs.release_tag }}
           files: app/build/outputs/apk/release/expense_tracker.apk
           generate_release_notes: true
 
-      # P10 (§18.8): publish the update manifest.
-      #
-      # NOT the GitHub API: this repo is PRIVATE, so an unauthenticated request to
-      # /releases/latest returns 404 and the in-app updater would silently never find
-      # an update. Firebase Hosting is free on the Spark plan (D2) and has no rate limit.
-      #
-      # Skipped automatically when FIREBASE_CLI_TOKEN is not configured, so a release
-      # never fails just because hosting hasn't been set up yet.
       - name: Publish update manifest (P10)
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_CLI_TOKEN }}
-          VERSION_NAME: ${{ github.ref_name }}
-          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/expense_tracker.apk
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          VERSION_NAME: ${{ steps.meta.outputs.release_tag }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ steps.meta.outputs.release_tag }}/expense_tracker.apk
         run: |
           set -euo pipefail
           if [ -z "$FIREBASE_TOKEN" ]; then
@@ -122,10 +139,11 @@ jobs:
           NOTES=$(git tag -l --format='%(contents)' "$VERSION_NAME" | head -60 || true)
           mkdir -p public
           jq -n \
+            --argjson vc "$VERSION_CODE" \
             --arg vn "$VERSION_NAME" \
             --arg url "$RELEASE_URL" \
             --arg notes "$NOTES" \
-            '{versionName:$vn, url:$url, notes:$notes, mandatory:false}' \
+            '{versionCode:$vc, versionName:$vn, url:$url, notes:$notes, mandatory:false}' \
             > public/version.json
           cat public/version.json
           npx --yes firebase-tools@latest deploy \
@@ -141,6 +159,6 @@ jobs:
       - name: Upload release artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-apk-${{ github.ref_name }}
+          name: release-apk-${{ steps.meta.outputs.release_tag }}
           retention-days: 90
           path: app/build/outputs/apk/release/expense_tracker.apk

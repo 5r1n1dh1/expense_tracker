@@ -1,4 +1,3 @@
-
 package com.srinidhi.kharch.ui.dashboard
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,10 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.srinidhi.kharch.R
@@ -43,37 +42,12 @@ import com.srinidhi.kharch.ui.theme.KharchType
 import com.srinidhi.kharch.ui.theme.currentGlassTheme
 import kotlin.math.roundToLong
 
-/*
- * The dashboard header (§7.2A): the year's NET total, a count-up that re-runs on a year
- * change, and the year selector pill.
- *
- * The headline is net, always. "How much did I spend" and "how much came back" are two
- * different questions (§9), so the gross and the refund figure are shown underneath as
- * secondary numbers rather than folded into the hero amount.
- */
-
-/** Length of a hero figure that still fits the hero type size without shrinking. */
 private const val HERO_FULL_LENGTH = 11
-
-/** Hero size once the figure runs longer than [HERO_FULL_LENGTH] characters. */
 private val HERO_COMPACT_SIZE = 30.sp
-
-/** Tag the year pill is found by in UI tests. */
 private const val YEAR_PILL_TAG = "dashboard-year-pill"
-
-/** The net figure's count-up, from zero. */
+private const val SYNC_PILL_TAG = "dashboard-sync-pill"
 private const val COUNT_UP_FROM = 0f
 
-/**
- * The glass header.
- *
- * @param year the year on screen.
- * @param netTotal the year's net, shown as the headline.
- * @param grossSpend charges only, shown as a secondary figure.
- * @param totalRefunds refunds only (a negative number, D5), shown as a secondary figure.
- * @param onYearPillClick opens the year selector sheet.
- * @param modifier layout only.
- */
 @Composable
 fun DashboardHeader(
     year: Int,
@@ -82,6 +56,8 @@ fun DashboardHeader(
     totalRefunds: Money,
     onYearPillClick: () -> Unit,
     modifier: Modifier = Modifier,
+    syncLabel: String? = null,
+    onSyncPillClick: () -> Unit = {},
 ) {
     val glass = currentGlassTheme()
     val reducedMotion = rememberReducedMotion()
@@ -128,15 +104,21 @@ fun DashboardHeader(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        YearPill(year = year, onClick = onYearPillClick)
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            YearPill(year = year, onClick = onYearPillClick)
+            if (syncLabel != null) {
+                SyncStatusPill(label = syncLabel, onClick = onSyncPillClick)
+            }
+        }
     }
 }
 
-/** The count-up's current value, in paise. */
 private fun countUpPaise(target: Long, progress: Float): Long =
     (target.toDouble() * progress.coerceIn(COUNT_UP_FROM, 1f)).roundToLong()
 
-/** The tap and swipe target that opens the year sheet. */
 @Composable
 private fun YearPill(year: Int, onClick: () -> Unit) {
     val glass = currentGlassTheme()
@@ -163,6 +145,38 @@ private fun YearPill(year: Int, onClick: () -> Unit) {
                 contentDescription = "Change year",
                 tint = glass.colors.onSecondary,
                 modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncStatusPill(label: String, onClick: () -> Unit) {
+    val glass = currentGlassTheme()
+    GlassSurface(
+        modifier = Modifier
+            .clip(GlassShape.chip)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(SYNC_PILL_TAG),
+        tier = GlassTier.Inset,
+        shape = GlassShape.chip,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_sync),
+                contentDescription = "Sync status",
+                tint = glass.colors.onSecondary,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = glass.colors.onSecondary,
+                maxLines = 1,
             )
         }
     }

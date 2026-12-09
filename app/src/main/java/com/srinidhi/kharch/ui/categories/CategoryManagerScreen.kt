@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +32,7 @@ import com.srinidhi.kharch.ui.components.GlassButton
 import com.srinidhi.kharch.ui.components.GlassCard
 import com.srinidhi.kharch.ui.components.GlassTextField
 import com.srinidhi.kharch.ui.glass.FrostedBackdrop
+import com.srinidhi.kharch.ui.glass.GlassSurface
 import com.srinidhi.kharch.ui.theme.GlassShape
 import com.srinidhi.kharch.ui.theme.GlassTier
 import com.srinidhi.kharch.ui.theme.currentGlassTheme
@@ -104,6 +107,8 @@ fun CategoryManagerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(16.dp),
         ) {
             Text(
@@ -293,107 +298,114 @@ private fun AddCategorySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = Color.Transparent,
+        dragHandle = null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth(),
+            tier = GlassTier.Exaggerated,
+            shape = GlassShape.sheet,
         ) {
-            Text(
-                text = "Add category",
-                style = MaterialTheme.typography.titleLarge,
-                color = glass.colors.onPrimary,
-            )
-            GlassTextField(
-                value = state.addName,
-                onValueChange = onNameChange,
-                label = "Name",
-            )
-            if (state.addNameError != null) {
-                Text(
-                    text = state.addNameError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = glass.colors.onSecondary,
-                )
-            }
-
-            Text(
-                text = "Icon",
-                style = MaterialTheme.typography.labelLarge,
-                color = glass.colors.onPrimary,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Keep the grid compact: render keys in a wrapping row via chunked columns.
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CATEGORY_MANAGER_ICON_KEYS.chunked(6).forEach { chunk ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            chunk.forEach { key ->
-                                val selected = state.addIconKey == key
-                                GlassCard(
-                                    modifier = Modifier.size(44.dp),
-                                    tier = if (selected) {
-                                        com.srinidhi.kharch.ui.theme.GlassTier.Exaggerated
-                                    } else {
-                                        com.srinidhi.kharch.ui.theme.GlassTier.Inset
-                                    },
-                                    onClick = { onIconSelected(key) },
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        CategoryIconChip(
-                                            iconKey = key,
-                                            colorToken = state.addColorToken,
-                                            chipSize = 32,
-                                        )
+                Text(
+                    text = "Add category",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = glass.colors.onPrimary,
+                )
+                GlassTextField(
+                    value = state.addName,
+                    onValueChange = onNameChange,
+                    label = "Name",
+                )
+                if (state.addNameError != null) {
+                    Text(
+                        text = state.addNameError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.colors.onSecondary,
+                    )
+                }
+
+                Text(
+                    text = "Icon",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = glass.colors.onPrimary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Keep the grid compact: render keys in a wrapping row via chunked columns.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CATEGORY_MANAGER_ICON_KEYS.chunked(6).forEach { chunk ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                chunk.forEach { key ->
+                                    val selected = state.addIconKey == key
+                                    GlassCard(
+                                        modifier = Modifier.size(44.dp),
+                                        tier = if (selected) {
+                                            GlassTier.Exaggerated
+                                        } else {
+                                            GlassTier.Inset
+                                        },
+                                        onClick = { onIconSelected(key) },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            CategoryIconChip(
+                                                iconKey = key,
+                                                colorToken = state.addColorToken,
+                                                chipSize = 32,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            Text(
-                text = "Colour preview",
-                style = MaterialTheme.typography.labelLarge,
-                color = glass.colors.onPrimary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CATEGORY_MANAGER_COLOR_TOKENS.forEach { token ->
-                    val selected = state.addColorToken == token
-                    GlassCard(
-                        modifier = Modifier.size(32.dp),
-                        tier = if (selected) {
-                            com.srinidhi.kharch.ui.theme.GlassTier.Exaggerated
-                        } else {
-                            com.srinidhi.kharch.ui.theme.GlassTier.Inset
-                        },
-                        onClick = { onColorSelected(token) },
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
+                Text(
+                    text = "Colour preview",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = glass.colors.onPrimary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CATEGORY_MANAGER_COLOR_TOKENS.forEach { token ->
+                        val selected = state.addColorToken == token
+                        GlassCard(
+                            modifier = Modifier.size(32.dp),
+                            tier = if (selected) {
+                                GlassTier.Exaggerated
+                            } else {
+                                GlassTier.Inset
+                            },
+                            onClick = { onColorSelected(token) },
                         ) {
-                            // Preview chip.
-                            CategoryIconChip(
-                                iconKey = state.addIconKey,
-                                colorToken = token,
-                                chipSize = 24,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp),
+                            ) {
+                                CategoryIconChip(
+                                    iconKey = state.addIconKey,
+                                    colorToken = token,
+                                    chipSize = 24,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            GlassButton(
-                text = "Add",
-                onClick = onConfirm,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                GlassButton(
+                    text = "Add",
+                    onClick = onConfirm,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

@@ -14,14 +14,15 @@ import com.srinidhi.kharch.domain.expense.ExpenseRepository
 import com.srinidhi.kharch.domain.expense.MonthSection
 import com.srinidhi.kharch.domain.expense.emptyStateReason
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /*
  * The expenses list (plan §7.2B, §7.3).
@@ -232,15 +233,19 @@ class ExpensesViewModel @Inject constructor(
         }
     }
 
-    private suspend fun newestMonthWithData(): YearMonth? {
-        val rows = expenses.observeAll()
-        var newest: YearMonth? = null
-        rows.collect { list ->
-            newest = list.maxByOrNull { row -> row.dateEpochDay }
-                ?.let { row -> YearMonth.fromEpochDay(row.dateEpochDay) }
-            return@collect
+    /** Replaces the entire structured filter from the filter sheet. */
+    fun applyFilter(updated: ExpenseFilter) {
+        if (updated.hasDateWindow) {
+            month.value = null
         }
-        return newest
+        query.value = updated.query
+        filter.value = updated
+    }
+
+    private suspend fun newestMonthWithData(): YearMonth? {
+        val list = expenses.observeAll().firstOrNull().orEmpty()
+        return list.maxByOrNull { row -> row.dateEpochDay }
+            ?.let { row -> YearMonth.fromEpochDay(row.dateEpochDay) }
     }
 
     private fun buildState(

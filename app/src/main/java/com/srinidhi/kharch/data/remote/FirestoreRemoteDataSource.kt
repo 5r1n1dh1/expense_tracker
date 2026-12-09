@@ -15,21 +15,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The Firestore implementation of the price-sensitive half of the app.
+ * Quota-conscious Firestore remote implementation (plan §6.8, decision D2).
  *
- * Every decision in this class is a quota decision (plan §6.8, decision D2):
- *
- *  - **Watermark pulls, never listeners.** `where("updatedAt", > watermark)`. A steady-state
- *    sync returns one empty page and costs **0 reads**, not a collection scan.
- *  - **Paged at 400 documents.** A first sync of a 5 000-expense ledger is 13 requests, not
- *    one request carrying 5 000 documents.
- *  - **Batches capped at 400 operations.** Firestore's hard cap is 500; the headroom is
- *    deliberate so a batch split for retry never lands exactly on the limit.
- *  - **No snapshot listener is ever registered**, here or anywhere else in the codebase. The
- *    contract is stated on [RemoteLedger] too, so both sides of the seam say it.
- *
- * Writes are full-document `set()` calls: the map is always complete, so a partial write
- * cannot leave a server-side row missing `amountPaise`.
+ * Uses watermark-bounded `get()` pulls and batched `set()` writes capped at 400 ops.
  */
 @Singleton
 class FirestoreRemoteDataSource @Inject constructor(
@@ -63,17 +51,6 @@ class FirestoreRemoteDataSource @Inject constructor(
         .map { snapshot -> snapshot.documents.mapNotNull(::readCategory) }
         .getOrElse { failure -> throw failure.toSyncException() }
 
-    /**
-     * Tombstones whose `deletedAt` precedes [deletedBeforeMillis], oldest first.
-     *
-     * Used only by the sweep, which runs once a day per workspace, and deliberately queries by
-     * `deletedAt` rather than by the sync watermark: an expired tombstone's `updatedAt` is
-     * far behind the watermark, so a watermark pull would never return it and never clean it.
-     *
-     * A `whereLessThan` on `deletedAt` already excludes documents where the field is absent —
-     * Firestore comparison operators only match documents that have the field — so this is one
-     * single-field-index query and needs no composite index (plan §12).
-     */
     override suspend fun pullExpiredTombstones(
         workspaceId: String,
         deletedBeforeMillis: Long,
@@ -89,7 +66,6 @@ class FirestoreRemoteDataSource @Inject constructor(
         .map { snapshot -> snapshot.documents.mapNotNull(::readExpense) }
         .getOrElse { failure -> throw failure.toSyncException() }
 
-    /** The category half of [pullExpiredTombstones]; see there for why it queries by `deletedAt`. */
     override suspend fun pullExpiredTombstonedCategories(
         workspaceId: String,
         deletedBeforeMillis: Long,
@@ -155,19 +131,17 @@ class FirestoreRemoteDataSource @Inject constructor(
         FirestoreLayout.workspace(firestore, workspaceId).get().awaitTask()
     }
         .mapCatching { snapshot ->
-            if (!snapshot.exists()) {
-                null
-            } else {
-                WorkspaceDto(
-                    id = snapshot.id,
-                    name = snapshot.getString(FirestoreLayout.FIELD_NAME) ?: WorkspaceDefaults.NAME,
-                    memberUids = FirestoreMapper.readMemberUids(snapshot),
-                    createdAt = snapshot.getLong(FirestoreLayout.FIELD_CREATED_AT) ?: 0L,
-                    schemaVersion = snapshot.getLong(FirestoreLayout.FIELD_SCHEMA_VERSION)?.toInt()
-                        ?: WorkspaceDefaults.SCHEMA_VERSION,
-                )
-            }
+            if (!snapshot.exists()) null else snapshot.toWorkspaceDto()
         }
+        .getOrElse { failure -> throw failure.toSyncException() }
+
+    override suspend fun findWorkspacesForMember(uid: String): List<WorkspaceDto> = runCatching {
+        FirestoreLayout.workspaces(firestore)
+            .whereArrayContains(FirestoreLayout.FIELD_MEMBER_UIDS, uid)
+            .get()
+            .awaitTask()
+    }
+        .map { snapshot -> snapshot.documents.map { it.toWorkspaceDto() } }
         .getOrElse { failure -> throw failure.toSyncException() }
 
     override suspend fun createWorkspace(document: WorkspaceDto) {
@@ -176,8 +150,6 @@ class FirestoreRemoteDataSource @Inject constructor(
                 val reference = FirestoreLayout.workspace(firestore, document.id)
                 val existing = transaction.get(reference)
                 if (existing.exists()) {
-                    // A concurrent creator won the race. Merge rather than overwrite so the
-                    // member list that just arrived from the other device is not dropped.
                     val merged = (FirestoreMapper.readMemberUids(existing) + document.memberUids).distinct()
                     transaction.set(reference, document.copy(memberUids = merged).toMap())
                 } else {
@@ -201,6 +173,20 @@ class FirestoreRemoteDataSource @Inject constructor(
         }.getOrElse { failure -> throw failure.toSyncException() }
     }
 
+    override suspend fun joinWorkspace(workspaceId: String, uid: String): WorkspaceDto = runCatching {
+        firestore.runTransaction { transaction ->
+            val reference = FirestoreLayout.workspace(firestore, workspaceId)
+            val snapshot = transaction.get(reference)
+            if (!snapshot.exists()) throw MissingWorkspaceException(workspaceId)
+            val members = FirestoreMapper.readMemberUids(snapshot)
+            val updatedMembers = if (uid in members) members else members + uid
+            if (updatedMembers != members) {
+                transaction.update(reference, FirestoreLayout.FIELD_MEMBER_UIDS, updatedMembers)
+            }
+            snapshot.toWorkspaceDto().copy(memberUids = updatedMembers)
+        }.awaitTask()
+    }.getOrElse { failure -> throw failure.toSyncException() }
+
     override suspend fun removeMember(workspaceId: String, uid: String) {
         runCatching {
             firestore.runTransaction { transaction ->
@@ -216,6 +202,15 @@ class FirestoreRemoteDataSource @Inject constructor(
 
     // ── Internals ─────────────────────────────────────────────────────────────
 
+    private fun DocumentSnapshot.toWorkspaceDto(): WorkspaceDto = WorkspaceDto(
+        id = id,
+        name = getString(FirestoreLayout.FIELD_NAME) ?: WorkspaceDefaults.NAME,
+        memberUids = FirestoreMapper.readMemberUids(this),
+        createdAt = getLong(FirestoreLayout.FIELD_CREATED_AT) ?: 0L,
+        schemaVersion = getLong(FirestoreLayout.FIELD_SCHEMA_VERSION)?.toInt()
+            ?: WorkspaceDefaults.SCHEMA_VERSION,
+    )
+
     private fun expensesSince(workspaceId: String, afterUpdatedAt: Long, limit: Int): Query =
         FirestoreLayout.expenses(firestore, workspaceId)
             .whereGreaterThan(FirestoreLayout.FIELD_UPDATED_AT, afterUpdatedAt)
@@ -228,12 +223,6 @@ class FirestoreRemoteDataSource @Inject constructor(
     private fun readCategory(document: DocumentSnapshot): CategoryDto? =
         FirestoreMapper.mapToCategoryDto(document.id, document.data.orEmpty())
 
-    /**
-     * Runs [items] through Firestore write batches of at most [MAX_BATCH_OPS].
-     *
-     * Order is preserved, and the callers hand them oldest-change-first, so an interrupted
-     * push leaves a consistent prefix on the server rather than a hole in the middle.
-     */
     private suspend fun <T> write(items: List<T>, operation: (WriteBatch, T) -> Unit) {
         if (items.isEmpty()) return
         runCatching {
@@ -246,20 +235,7 @@ class FirestoreRemoteDataSource @Inject constructor(
     }
 
     companion object {
-        /**
-         * Page size for pulls: 400 documents per request (plan §6.8).
-         *
-         * A first sync of a 5 000-expense ledger is therefore 13 requests rather than one
-         * request carrying 5 000 documents.
-         */
         const val MAX_PAGE_DOCS: Int = 400
-
-        /**
-         * Operations per `WriteBatch`: 400, safely under Firestore's hard cap of 500.
-         *
-         * The headroom is intentional (plan §6.8): it leaves room for a batch that is split
-         * for retry to stay under the limit instead of tripping a different error.
-         */
         const val MAX_BATCH_OPS: Int = 400
     }
 }

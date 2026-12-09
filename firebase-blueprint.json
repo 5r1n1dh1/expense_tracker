@@ -3,9 +3,10 @@
     "Workspace": {
       "collection": "workspaces",
       "fields": {
+        "id": { "type": "string" },
         "name": { "type": "string" },
         "memberUids": { "type": "array", "items": { "type": "string" } },
-        "createdAt": { "type": "timestamp" },
+        "createdAt": { "type": "integer" },
         "schemaVersion": { "type": "integer" }
       }
     },
@@ -21,9 +22,9 @@
         "dateEpochDay": { "type": "integer" },
         "note": { "type": "string" },
         "linkedExpenseId": { "type": "string" },
-        "createdAt": { "type": "timestamp" },
-        "updatedAt": { "type": "timestamp" },
-        "deletedAt": { "type": "timestamp" },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" },
+        "deletedAt": { "type": "integer" },
         "authorUid": { "type": "string" }
       }
     },
@@ -37,8 +38,8 @@
         "sortOrder": { "type": "integer" },
         "isSystem": { "type": "boolean" },
         "isHidden": { "type": "boolean" },
-        "updatedAt": { "type": "timestamp" },
-        "deletedAt": { "type": "timestamp" }
+        "updatedAt": { "type": "integer" },
+        "deletedAt": { "type": "integer" }
       }
     },
     "SyncMeta": {
@@ -46,6 +47,7 @@
       "fields": {
         "lastPulledAt": { "type": "integer" },
         "lastPushAt": { "type": "integer" },
+        "lastCategoryPushAt": { "type": "integer" },
         "lastSweepAt": { "type": "integer" },
         "lastSyncError": { "type": "string" }
       }

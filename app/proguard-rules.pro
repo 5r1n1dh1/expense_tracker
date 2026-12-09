@@ -52,6 +52,11 @@
 -keep class androidx.glance.** { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver
 
+# --- Credential Manager & GoogleId ---
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn androidx.credentials.**
+
 # --- Model classes (R8 must not strip Room/Firestore data classes) ---
 -keep class com.srinidhi.kharch.core.model.** { *; }
 -keep class com.srinidhi.kharch.data.remote.dto.** { *; }

@@ -7,6 +7,7 @@ import com.srinidhi.kharch.data.local.ExpenseDao
 import com.srinidhi.kharch.data.local.OutboxDao
 import com.srinidhi.kharch.data.local.WorkspaceDao
 import com.srinidhi.kharch.data.local.WorkspaceEntity
+import com.srinidhi.kharch.data.prefs.SettingsStore
 import com.srinidhi.kharch.data.remote.RemoteLedger
 import com.srinidhi.kharch.data.remote.SyncException
 import com.srinidhi.kharch.data.remote.dto.ExpenseDto
@@ -15,7 +16,9 @@ import com.srinidhi.kharch.domain.sync.QuotaGovernor
 import com.srinidhi.kharch.domain.sync.SyncErrorKind
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +39,13 @@ class SyncCoordinatorTest {
             schemaVersion = 1,
         )
         return dao
+    }
+
+    private fun settingsStore(): SettingsStore {
+        val store = mockk<SettingsStore>(relaxed = true)
+        every { store.activeAuthUid } returns flowOf("u1")
+        every { store.activeWorkspaceId } returns flowOf("wid")
+        return store
     }
 
     @Test
@@ -68,6 +78,7 @@ class SyncCoordinatorTest {
             expenseDao = mockk<ExpenseDao>(relaxed = true),
             categoryDao = mockk<CategoryDao>(relaxed = true),
             stateHolder = SyncStateHolder(),
+            settingsStore = settingsStore(),
         )
 
         coordinator.requestSync()
@@ -94,6 +105,7 @@ class SyncCoordinatorTest {
             expenseDao = mockk<ExpenseDao>(relaxed = true),
             categoryDao = mockk<CategoryDao>(relaxed = true),
             stateHolder = SyncStateHolder(),
+            settingsStore = settingsStore(),
         )
 
         coordinator.requestSync()
@@ -106,7 +118,8 @@ class SyncCoordinatorTest {
         val clock = clock()
         val remote = mockk<RemoteLedger>(relaxed = true)
         coEvery { remote.readMeta("wid") } throws SyncException(
-            SyncErrorKind.RESOURCE_EXHAUSTED, "exhausted",
+            SyncErrorKind.RESOURCE_EXHAUSTED,
+            "exhausted",
         )
         val gov = governor(clock)
 
@@ -119,6 +132,7 @@ class SyncCoordinatorTest {
             expenseDao = mockk<ExpenseDao>(relaxed = true),
             categoryDao = mockk<CategoryDao>(relaxed = true),
             stateHolder = SyncStateHolder(),
+            settingsStore = settingsStore(),
         )
 
         coordinator.requestSync()
@@ -145,6 +159,7 @@ class SyncCoordinatorTest {
             expenseDao = mockk<ExpenseDao>(relaxed = true),
             categoryDao = mockk<CategoryDao>(relaxed = true),
             stateHolder = SyncStateHolder(),
+            settingsStore = settingsStore(),
         )
 
         coordinator.requestSync()

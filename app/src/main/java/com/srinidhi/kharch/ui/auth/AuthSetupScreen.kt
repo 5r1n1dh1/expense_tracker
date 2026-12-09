@@ -1,11 +1,6 @@
 package com.srinidhi.kharch.ui.auth
 
 import android.app.Activity
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,12 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.srinidhi.kharch.R
 import com.srinidhi.kharch.data.auth.GoogleUser
-import com.srinidhi.kharch.data.local.SYSTEM_CATEGORIES
 import com.srinidhi.kharch.ui.components.GlassButton
 import com.srinidhi.kharch.ui.components.GlassButtonVariant
 import com.srinidhi.kharch.ui.components.GlassCard
 import com.srinidhi.kharch.ui.components.GlassTextField
-import com.srinidhi.kharch.ui.components.categoryIcon
 import com.srinidhi.kharch.ui.glass.FrostedBackdrop
 import com.srinidhi.kharch.ui.theme.GlassShape
 import com.srinidhi.kharch.ui.theme.currentGlassTheme
@@ -60,47 +55,50 @@ import com.srinidhi.kharch.ui.theme.currentGlassTheme
 @Composable
 fun AuthSetupScreen(
     state: AuthUiState,
-    onSignIn: (ActivityResultLauncher<IntentSenderRequest>) -> Unit,
-    onSignInResult: (Intent) -> Unit,
+    onSignIn: (Activity) -> Unit,
     onCompleteSetup: (user: GoogleUser, ledgerName: String) -> Unit,
+    onJoinLedger: (user: GoogleUser, inviteId: String) -> Unit,
     onSignOut: () -> Unit,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val glass = currentGlassTheme()
-
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.let(onSignInResult)
-        }
-    }
+    val activity = LocalContext.current.findActivity()
 
     FrostedBackdrop(
         modifier = modifier.fillMaxSize(),
         overlay = glass.colors.backdropOverlay,
     ) {
-        when (state) {
-            is AuthUiState.Unauthenticated -> {
-                WelcomeSignInContent(
-                    isLoading = state.isLoading,
-                    errorMessage = state.errorMessage,
-                    onSignInClicked = { onSignIn(launcher) },
-                )
-            }
-            is AuthUiState.SetupNeeded -> {
-                SetupProcessContent(
-                    user = state.user,
-                    defaultLedgerName = state.defaultLedgerName,
-                    isLoading = state.isLoading,
-                    errorMessage = state.errorMessage,
-                    onComplete = { name -> onCompleteSetup(state.user, name) },
-                    onSignOut = onSignOut,
-                )
-            }
-            else -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = glass.colors.accentFill)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            when (state) {
+                is AuthUiState.Unauthenticated -> {
+                    WelcomeSignInContent(
+                        isLoading = state.isLoading,
+                        errorMessage = state.errorMessage,
+                        onSignInClicked = { activity?.let(onSignIn) },
+                        onContinueOffline = onDismiss,
+                    )
+                }
+                is AuthUiState.SetupNeeded -> {
+                    SetupProcessContent(
+                        user = state.user,
+                        defaultLedgerName = state.defaultLedgerName,
+                        isLoading = state.isLoading,
+                        errorMessage = state.errorMessage,
+                        onComplete = { name -> onCompleteSetup(state.user, name) },
+                        onJoinLedger = { inviteId -> onJoinLedger(state.user, inviteId) },
+                        onSignOut = onSignOut,
+                    )
+                }
+                else -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = glass.colors.accentFill)
+                    }
                 }
             }
         }
@@ -112,6 +110,7 @@ private fun WelcomeSignInContent(
     isLoading: Boolean,
     errorMessage: String?,
     onSignInClicked: () -> Unit,
+    onContinueOffline: () -> Unit,
 ) {
     val glass = currentGlassTheme()
     val scrollState = rememberScrollState()
@@ -120,25 +119,25 @@ private fun WelcomeSignInContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(glass.colors.accentFill.copy(alpha = 0.25f))
-                .border(1.dp, glass.colors.accentFill.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(22.dp))
+                .background(glass.colors.accentFill.copy(alpha = 0.22f))
+                .border(1.dp, glass.defaultTokens.effectiveInnerStroke, RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_cat_payments),
-                contentDescription = "Kharch Logo",
+                contentDescription = "Kharch",
                 tint = glass.colors.onPrimary,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(34.dp),
             )
         }
 
@@ -148,35 +147,32 @@ private fun WelcomeSignInContent(
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = glass.colors.onPrimary,
-                letterSpacing = 0.5.sp,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Fast, offline-first expense management\nwith shared ledger sync",
+                text = "Minimal expense ledger with instant\ncross-account cloud sync",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = glass.colors.onSecondary,
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 FeatureRow(
-                    iconRes = R.drawable.ic_cat_payments,
-                    title = "Indian Rupee Math",
-                    description = "Exact paise precision and native Lakh/Crore grouping.",
+                    iconRes = R.drawable.ic_cat_home,
+                    title = "Cross-Account Shared Ledger",
+                    description = "Track and sync expenses across up to 5 Google accounts.",
                 )
                 FeatureRow(
-                    iconRes = R.drawable.ic_cat_home,
-                    title = "Multi-Account Ledger",
-                    description = "Share one family ledger with up to 5 Google accounts.",
+                    iconRes = R.drawable.ic_cat_payments,
+                    title = "Exact INR Precision",
+                    description = "Paise-accurate math with Indian Lakh and Crore formatting.",
                 )
                 FeatureRow(
                     iconRes = R.drawable.ic_cat_receipt_long,
-                    title = "Offline-First & Private",
-                    description = "Works seamlessly offline with instant cloud sync.",
+                    title = "Offline-First Privacy",
+                    description = "Log expenses anywhere; changes sync automatically when online.",
                 )
             }
         }
@@ -187,12 +183,11 @@ private fun WelcomeSignInContent(
                     text = errorMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.colors.expenseAccent,
-                    modifier = Modifier.padding(4.dp),
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         if (isLoading) {
             CircularProgressIndicator(color = glass.colors.accentFill)
@@ -202,6 +197,14 @@ private fun WelcomeSignInContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("google_sign_in_button"),
+            )
+            GlassButton(
+                text = "Continue without syncing",
+                onClick = onContinueOffline,
+                variant = GlassButtonVariant.Ghost,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("continue_offline_button"),
             )
         }
     }
@@ -219,8 +222,8 @@ private fun GoogleSignInButton(
         modifier = modifier
             .height(52.dp)
             .clip(GlassShape.chip)
-            .border(1.dp, glass.colors.accentFill.copy(alpha = 0.5f), GlassShape.chip),
-        color = glass.colors.accentFill.copy(alpha = 0.15f),
+            .border(1.dp, glass.colors.accentFill.copy(alpha = 0.55f), GlassShape.chip),
+        color = glass.colors.accentFill.copy(alpha = 0.2f),
         shape = GlassShape.chip,
     ) {
         Row(
@@ -253,191 +256,82 @@ private fun SetupProcessContent(
     isLoading: Boolean,
     errorMessage: String?,
     onComplete: (String) -> Unit,
+    onJoinLedger: (String) -> Unit,
     onSignOut: () -> Unit,
 ) {
     val glass = currentGlassTheme()
     val scrollState = rememberScrollState()
     var ledgerName by remember { mutableStateOf(defaultLedgerName) }
+    var inviteId by remember { mutableStateOf("") }
+    var joiningExisting by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 24.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Column {
             Text(
-                text = "Setup Your Ledger",
+                text = "Set Up Your Ledger",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = glass.colors.onPrimary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Welcome, ${user.displayName ?: user.label}! Let's customize your ledger.",
+                text = "Signed in as ${user.displayName ?: user.label}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = glass.colors.onSecondary,
             )
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(glass.colors.accentFill.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center,
-                ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ModeChip(
+                label = "New ledger",
+                selected = !joiningExisting,
+                onClick = { joiningExisting = false },
+                modifier = Modifier.weight(1f),
+            )
+            ModeChip(
+                label = "Join shared",
+                selected = joiningExisting,
+                onClick = { joiningExisting = true },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (!joiningExisting) {
+            CreateLedgerSection(
+                ledgerName = ledgerName,
+                onLedgerNameChange = { ledgerName = it },
+            )
+        } else {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = (user.displayName ?: user.label).take(1).uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = glass.colors.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = user.displayName ?: "Google Account",
+                        text = "Enter Shared Ledger ID",
                         style = MaterialTheme.typography.titleSmall,
                         color = glass.colors.onPrimary,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = user.email ?: user.uid,
+                        text = "Paste the invite ID shared from another signed-in account.",
                         style = MaterialTheme.typography.bodySmall,
                         color = glass.colors.onSecondary,
                     )
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "1. Name Your Ledger",
-                style = MaterialTheme.typography.titleSmall,
-                color = glass.colors.onPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            GlassTextField(
-                value = ledgerName,
-                onValueChange = { ledgerName = it },
-                label = "Ledger Name",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ledger_name_input"),
-            )
-
-            val suggestions = listOf("Personal Expenses", "Family Ledger", "Home & Utilities", "Shared Flat")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                suggestions.forEach { suggestion ->
-                    val isSelected = ledgerName == suggestion
-                    Box(
+                    GlassTextField(
+                        value = inviteId,
+                        onValueChange = { inviteId = it },
+                        label = "Ledger Invite ID",
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) glass.colors.accentFill.copy(alpha = 0.3f)
-                                else glass.colors.accentFill.copy(alpha = 0.08f),
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) glass.colors.accentFill else glass.colors.accentFill.copy(alpha = 0.2f),
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable { ledgerName = suggestion }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = suggestion,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isSelected) glass.colors.onPrimary else glass.colors.onSecondary,
-                        )
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "2. Currency & Numbering",
-                style = MaterialTheme.typography.titleSmall,
-                color = glass.colors.onPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "₹",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = glass.colors.credit,
+                            .fillMaxWidth()
+                            .testTag("join_ledger_id_input"),
                     )
-                    Column {
-                        Text(
-                            text = "Indian Rupee (INR)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = glass.colors.onPrimary,
-                        )
-                        Text(
-                            text = "Formatted with Lakh / Crore notation (e.g. ₹1,25,000)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = glass.colors.onSecondary,
-                        )
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "3. Starter Categories (${SYSTEM_CATEGORIES.size})",
-                style = MaterialTheme.typography.titleSmall,
-                color = glass.colors.onPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SYSTEM_CATEGORIES.take(8).forEach { cat ->
-                    val iconRes = categoryIcon(cat.iconKey)
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(glass.colors.accentFill.copy(alpha = 0.1f))
-                            .border(
-                                1.dp,
-                                glass.colors.accentFill.copy(alpha = 0.25f),
-                                RoundedCornerShape(12.dp),
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(iconRes),
-                            contentDescription = cat.name,
-                            tint = glass.colors.onPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = cat.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = glass.colors.onPrimary,
-                        )
-                    }
                 }
             }
         }
@@ -452,16 +346,17 @@ private fun SetupProcessContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
         if (isLoading) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = glass.colors.accentFill)
             }
         } else {
             GlassButton(
-                text = "Complete Setup & Start",
-                onClick = { onComplete(ledgerName) },
+                text = if (joiningExisting) "Join Shared Ledger" else "Create & Start Syncing",
+                onClick = {
+                    if (joiningExisting) onJoinLedger(inviteId) else onComplete(ledgerName)
+                },
+                enabled = if (joiningExisting) inviteId.isNotBlank() else true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("complete_setup_button"),
@@ -473,6 +368,99 @@ private fun SetupProcessContent(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreateLedgerSection(
+    ledgerName: String,
+    onLedgerNameChange: (String) -> Unit,
+) {
+    val glass = currentGlassTheme()
+    val suggestions = listOf("Personal Expenses", "Family Ledger", "Home & Bills", "Shared Flat")
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassTextField(
+                value = ledgerName,
+                onValueChange = onLedgerNameChange,
+                label = "Ledger Name",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ledger_name_input"),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                suggestions.forEach { suggestion ->
+                    val isSelected = ledgerName == suggestion
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) {
+                                    glass.colors.accentFill.copy(alpha = 0.28f)
+                                } else {
+                                    glass.colors.accentFill.copy(alpha = 0.08f)
+                                },
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) {
+                                    glass.colors.accentFill
+                                } else {
+                                    glass.defaultTokens.effectiveInnerStroke
+                                },
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable { onLedgerNameChange(suggestion) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) glass.colors.onPrimary else glass.colors.onSecondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = currentGlassTheme()
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(GlassShape.chip)
+            .background(
+                if (selected) {
+                    glass.colors.accentFill.copy(alpha = 0.28f)
+                } else {
+                    glass.colors.accentFill.copy(alpha = 0.06f)
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) glass.colors.accentFill else glass.defaultTokens.effectiveInnerStroke,
+                GlassShape.chip,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) glass.colors.onPrimary else glass.colors.onSecondary,
+        )
     }
 }
 

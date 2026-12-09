@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
 /*
@@ -60,18 +61,15 @@ object Motion {
     const val ChartStaggerMs = 40L
 }
 
+/** App-wide reduce-motion preference provided by [com.srinidhi.kharch.KharchRoot]. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
 /**
  * True when animations must be skipped: the system animator scale is 0, or the
  * in-app "reduce motion" setting is on.
- *
- * When true, every spring collapses to an instant state change and shared
- * elements become plain fades (§7.4).
- *
- * @param inAppSetting the Settings toggle. Default false so a caller that has
- *   not wired the preference yet still honours the system switch.
  */
 @Composable
-fun rememberReducedMotion(inAppSetting: Boolean = false): Boolean {
+fun rememberReducedMotion(inAppSetting: Boolean = LocalReduceMotion.current): Boolean {
     val context = LocalContext.current
     val systemDisabled = remember(context) { readAnimatorScale(context) <= 0f }
     return inAppSetting || systemDisabled

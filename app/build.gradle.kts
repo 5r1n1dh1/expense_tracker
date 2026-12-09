@@ -33,8 +33,8 @@ android {
         applicationId = "com.srinidhi.kharch"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 3
-        versionName = "1.1.2"
+        versionCode = 4
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "com.srinidhi.kharch.HiltTestRunner"
         vectorDrawables.useSupportLibrary = true
@@ -193,6 +193,7 @@ dependencies {
     // Credential Manager (D3: modern Google sign-in).
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.play.services.auth)
 
     // Firebase — Auth + Firestore ONLY (Spark / free tier, D2)

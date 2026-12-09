@@ -8,19 +8,16 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Access to the shared ledger row (decision D1).
- *
- * There is exactly one workspace in the common case. Plan §6.2's "start a separate ledger"
- * choice can leave a second row behind, so the table is keyed by id and the *active* one is
- * chosen by [current] — newest first — with `SettingsStore.workspaceId` as the authoritative
- * pointer when the user switches back.
- *
- * Nothing here filters expenses: members are authorisation, not partitioning.
  */
 @Dao
 abstract class WorkspaceDao {
     /** Emits `null` until a workspace has been created, then the active row. */
     @Query("SELECT * FROM workspace ORDER BY createdAt DESC, id ASC LIMIT 1")
     abstract fun observeCurrent(): Flow<WorkspaceEntity?>
+
+    /** Emits all locally known workspaces, newest first. */
+    @Query("SELECT * FROM workspace ORDER BY createdAt DESC, id ASC")
+    abstract fun observeAll(): Flow<List<WorkspaceEntity>>
 
     /** Suspend form of [observeCurrent]. */
     @Query("SELECT * FROM workspace ORDER BY createdAt DESC, id ASC LIMIT 1")

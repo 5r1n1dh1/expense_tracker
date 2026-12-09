@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,8 @@ import com.srinidhi.kharch.core.model.Category
 import com.srinidhi.kharch.core.model.Money
 import com.srinidhi.kharch.core.money.InrFormatter
 import com.srinidhi.kharch.domain.dashboard.YearDashboard
+import com.srinidhi.kharch.sync.SyncCoordinator
+import com.srinidhi.kharch.sync.SyncStatus
 import com.srinidhi.kharch.ui.components.EmptyState
 import com.srinidhi.kharch.ui.components.GlassCard
 import com.srinidhi.kharch.ui.glass.FrostedBackdrop
@@ -44,45 +47,16 @@ import com.srinidhi.kharch.ui.theme.KharchType
 import com.srinidhi.kharch.ui.theme.currentGlassTheme
 import kotlin.math.abs
 
-/*
- * The dashboard (§7.2A, §9).
- *
- * The chrome is always there. An empty ledger changes what sits *inside* the chart frame —
- * the frosted orb — and nothing else: every bar slot still renders, the frame keeps its
- * height, and the populated dashboard lands on exactly the same bounds (D9).
- */
-
-/** The tag the chart frame is found by in the bounds-parity test. */
 const val CHART_FRAME_TAG: String = "dashboard-chart-frame"
-
-/** The tag the category split's frame is found by in UI tests. */
 const val CATEGORY_FRAME_TAG: String = "dashboard-category-frame"
 
-/** Insets of the screen's scrolling content. */
-private val CONTENT_PADDING = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)
-
-/** Vertical gap between the screen's cards. */
+private val CONTENT_PADDING = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)
 private val CARD_GAP = 16.dp
-
-/** How far the bars translate per pixel of rubber-banded drag. */
 private const val PARALLAX_GAIN = 0.35f
-
-/** The chart's alpha floor as a swipe drags further past the threshold. */
 private const val PARALLAX_ALPHA_FLOOR = 0.4f
-
-/** How far above the zero line the `−₹` axis label sits. */
 private val AXIS_LABEL_OFFSET = (-12).dp
 
-/**
- * The dashboard.
- *
- * @param state everything the screen draws, from [DashboardViewModel].
- * @param onYearChange invoked with the year to step or jump to.
- * @param onMonthChange invoked with the 1-based month of a tapped bar, or `null` to close.
- * @param onSyncRequest invoked by pull-to-refresh; the app root owns the sync itself.
- * @param onAddExpense invoked by the empty state's call to action.
- * @param modifier layout only.
- */
+@Suppress("LongParameterList")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -92,6 +66,8 @@ fun DashboardScreen(
     onSyncRequest: () -> Unit,
     onAddExpense: () -> Unit,
     modifier: Modifier = Modifier,
+    syncLabel: String? = null,
+    onSyncPillClick: () -> Unit = {},
 ) {
     val glass = currentGlassTheme()
     var yearSheetVisible by remember { mutableStateOf(false) }
@@ -109,14 +85,16 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxSize(),
             state = rememberPullToRefreshState(),
         ) {
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                 DashboardHeader(
                     year = state.year,
                     netTotal = state.dashboard.netTotal,
                     grossSpend = state.dashboard.grossSpend,
                     totalRefunds = state.dashboard.totalRefunds,
                     onYearPillClick = { yearSheetVisible = true },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    syncLabel = syncLabel,
+                    onSyncPillClick = onSyncPillClick,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                 )
                 LazyColumn(
                     modifier = Modifier.weight(1f),
@@ -181,29 +159,48 @@ fun DashboardScreen(
     }
 }
 
-/**
- * The stateful entry point.
- *
- * Collects [DashboardViewModel] and hands its sync requests to the app root, which owns
- * the `SyncCoordinator`. The screen itself never touches the network.
- */
 @Composable
 fun DashboardRoute(
     viewModel: DashboardViewModel,
     modifier: Modifier = Modifier,
+    onAddExpense: () -> Unit = {},
+    onOpenAccounts: () -> Unit = {},
+    syncCoordinator: SyncCoordinator? = null,
+    syncStatus: SyncStatus? = null,
+    isSignedIn: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel, syncCoordinator) {
+        viewModel.syncRequests.collect {
+            try {
+                syncCoordinator?.requestSync()
+            } finally {
+                viewModel.onSyncSettled()
+            }
+        }
+    }
+
+    val pillLabel = when {
+        !isSignedIn -> "Sign in"
+        syncStatus is SyncStatus.Syncing -> "Syncing…"
+        syncStatus is SyncStatus.QuotaLocked -> "Quota paused"
+        syncStatus is SyncStatus.Synced -> if (syncStatus.pending > 0) "${syncStatus.pending} pending" else "Synced"
+        else -> "Offline"
+    }
+
     DashboardScreen(
         state = state,
         onYearChange = viewModel::onYearSelected,
         onMonthChange = viewModel::onMonthSelected,
         onSyncRequest = viewModel::requestSync,
-        onAddExpense = { /* The app root opens the add sheet. */ },
+        onAddExpense = onAddExpense,
+        syncLabel = pillLabel,
+        onSyncPillClick = onOpenAccounts,
         modifier = modifier,
     )
 }
 
-/** The monthly split card: the swipe target, the frame and the chart. */
 @Suppress("LongParameterList")
 @Composable
 private fun MonthlySplitCard(
@@ -266,7 +263,6 @@ private fun MonthlySplitCard(
     }
 }
 
-/** The category split card: donut over legend. */
 @Composable
 private fun CategorySplitCard(
     dashboard: YearDashboard,
@@ -326,7 +322,6 @@ private fun CategorySplitCard(
     }
 }
 
-/** The designed empty state that replaces the chart's contents, never its bounds (D9). */
 @Composable
 private fun BoxScope.EmptyChartOverlay(onAddExpense: () -> Unit) {
     val glass = currentGlassTheme()
@@ -350,13 +345,11 @@ private fun BoxScope.EmptyChartOverlay(onAddExpense: () -> Unit) {
     }
 }
 
-/** The heaviest month's net, or ₹0 when nothing was tracked. */
 private fun highestMonthNet(dashboard: YearDashboard): Money {
     val peak = BarChartMath.peakMonth(dashboard) ?: return Money(0L)
     return dashboard.netForMonth(peak)
 }
 
-/** Attaches the year swipe to a surface (§7.3). */
 private fun Modifier.chartSwipeGesture(swipe: YearSwipeState): Modifier =
     this.then(
         Modifier.pointerInput(swipe) {
