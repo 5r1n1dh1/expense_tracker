@@ -32,8 +32,14 @@ jobs:
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
-          java-version: '17'
-          cache: gradle
+          java-version: '21'
+
+      - name: Prepare scripts and debug keystore
+        run: |
+          chmod +x gradlew scripts/*.sh release/*.sh
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
 
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
         with:
@@ -89,8 +95,14 @@ jobs:
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
-          java-version: '17'
-          cache: gradle
+          java-version: '21'
+
+      - name: Prepare scripts and debug keystore
+        run: |
+          chmod +x gradlew scripts/*.sh release/*.sh
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
 
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
         with:
@@ -119,8 +131,14 @@ jobs:
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
-          java-version: '17'
-          cache: gradle
+          java-version: '21'
+
+      - name: Prepare scripts and debug keystore
+        run: |
+          chmod +x gradlew scripts/*.sh release/*.sh
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
 
       - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
         with:

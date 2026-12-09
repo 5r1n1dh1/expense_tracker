@@ -46,7 +46,7 @@ class GoogleSignInClient internal constructor(
         webClientIdProvider = { context.applicationContext.getString(R.string.default_web_client_id) },
         credentialManager = CredentialManager.create(context.applicationContext),
         exchange = ::exchangeWithFirebase,
-        existingSession = { Firebase.auth.currentUser },
+        existingSession = { kotlin.runCatching { Firebase.auth.currentUser }.getOrNull() },
     )
 
     /** Live stream of the currently authenticated Google user, or null when signed out. */
